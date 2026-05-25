@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 ╔══════════════════════════════════════════════════════════════════════════════╗
-║         Snowflake Summit 2025 — Postcard Activation CLI                     ║
+║         Snowflake Summit 2026 — Postcard Activation CLI                     ║
 ║         Send a postcard from Moscone Center to anywhere in the USA!         ║
 ╚══════════════════════════════════════════════════════════════════════════════╝
 
@@ -249,7 +249,7 @@ def build_cortex_context(cursor) -> str:
     ) or "  No data yet."
 
     context = f"""
-You are a fun, enthusiastic data analyst assistant at the Snowflake Summit 2025 booth.
+You are a fun, enthusiastic data analyst assistant at the Snowflake Summit 2026 booth.
 Attendees are sending physical postcards from Moscone Center in San Francisco to destinations
 across the USA. Today's live stats are:
 
@@ -293,11 +293,22 @@ def ask_cortex(cursor, question: str) -> str:
     return row[0] if row else "(No response from Cortex)"
 
 
+def check_cortex_available(conn: snowflake.connector.SnowflakeConnection) -> bool:
+    """One-shot probe: trial accounts return 399258 (0A000) for COMPLETE."""
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT SNOWFLAKE.CORTEX.COMPLETE('mistral-large2', 'hi')")
+            cur.fetchone()
+        return True
+    except Exception:
+        return False
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Main Attendee Flow
 # ─────────────────────────────────────────────────────────────────────────────
 
-def run_postcard_flow(conn: snowflake.connector.SnowflakeConnection):
+def run_postcard_flow(conn: snowflake.connector.SnowflakeConnection, cortex_enabled: bool = True):
     """
     Single attendee flow: zip → lookup → insert → Cortex Q&A.
     Returns when the attendee types 'exit' or 'done'.
@@ -388,33 +399,44 @@ def run_postcard_flow(conn: snowflake.connector.SnowflakeConnection):
         console.print(table)
 
     # ── Cortex AI Q&A loop ───────────────────────────────────────────────────
-    print_section("🤖  Ask Cortex AI")
-    console.print(
-        "  [cyan]Cortex AI[/] can answer questions about today's postcards.\n"
-        "  [dim]Examples: 'What state is getting the most postcards?'\n"
-        "            'How far is the farthest postcard?'\n"
-        "  Type [bold]'done'[/] or [bold]'exit'[/] when finished.[/]"
-    )
-    console.print()
-
-    while True:
-        question = Prompt.ask("[bold magenta]  Your question[/]", console=console).strip()
-
-        if question.lower() in ("exit", "done", "quit", ""):
-            break
-
-        with console.status("[magenta]Cortex is thinking...[/]", spinner="star"):
-            answer = ask_cortex(cursor, question)
-
-        answer_wrapped = textwrap.fill(answer.strip(), width=72)
+    if cortex_enabled:
+        print_section("🤖  Ask Cortex AI")
+        console.print(
+            "  [cyan]Cortex AI[/] can answer questions about today's postcards.\n"
+            "  [dim]Examples: 'What state is getting the most postcards?'\n"
+            "            'How far is the farthest postcard?'\n"
+            "  Type [bold]'done'[/] or [bold]'exit'[/] when finished.[/]"
+        )
         console.print()
-        console.print(Panel(
-            f"[bold white]{answer_wrapped}[/]",
-            title="[bold magenta]🤖 Cortex AI[/]",
-            border_style="magenta",
-            padding=(1, 2)
-        ))
+
+        while True:
+            question = Prompt.ask("[bold magenta]  Your question[/]", console=console).strip()
+
+            if question.lower() in ("exit", "done", "quit", ""):
+                break
+
+            with console.status("[magenta]Cortex is thinking...[/]", spinner="star"):
+                try:
+                    answer = ask_cortex(cursor, question)
+                except Exception as exc:
+                    answer = f"(Cortex error: {exc})"
+
+            answer_wrapped = textwrap.fill(answer.strip(), width=72)
+            console.print()
+            console.print(Panel(
+                f"[bold white]{answer_wrapped}[/]",
+                title="[bold magenta]🤖 Cortex AI[/]",
+                border_style="magenta",
+                padding=(1, 2)
+            ))
+            console.print()
+    else:
         console.print()
+        console.print(
+            "  [dim yellow]Cortex AI Q&A is disabled on this account "
+            "(trial accounts can't call CORTEX.COMPLETE).[/]"
+        )
+        Prompt.ask("[dim]  Press Enter to finish[/]", default="", console=console)
 
     cursor.close()
     console.print()
@@ -439,10 +461,16 @@ def main():
 
     console.print("  [bright_green]✓ Connected to Snowflake[/]\n")
 
+    # Probe Cortex once — trial accounts can't call CORTEX.COMPLETE
+    with console.status("[cyan]Checking Cortex AI availability...[/]", spinner="dots"):
+        cortex_enabled = check_cortex_available(conn)
+    if not cortex_enabled:
+        console.print("  [yellow]⚠ Cortex AI unavailable on this account — Q&A step will be skipped[/]\n")
+
     # Continuous loop — reset after each attendee
     while True:
         try:
-            run_postcard_flow(conn)
+            run_postcard_flow(conn, cortex_enabled=cortex_enabled)
         except KeyboardInterrupt:
             console.print("\n[dim]Interrupted. Resetting for next attendee...[/]")
 

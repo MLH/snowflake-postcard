@@ -1,80 +1,104 @@
-# ✉ Snowflake Summit 2025 — Say Hello from Summit!
+# ✉ Snowflake Summit 2026 — Say Hello from Summit!
 
-Interactive experience where attendees write and address a physical postcard, then use Snowflake to maps its journey from Moscone Center to anywhere in the USA — powered by Snowflake geospatial functions, Cortex AI, and Streamlit. 
+Interactive booth activation where attendees write a physical postcard, enter the destination zip code into a terminal CLI, and watch Snowflake compute the journey distance via geospatial SQL — then chat with Cortex AI about the live event dataset.
+
+> ⚠️ **Requires a Standard/Enterprise Snowflake account — trial accounts will not work.**
+> The Cortex AI Q&A step calls `SNOWFLAKE.CORTEX.COMPLETE`, which is blocked on trial accounts (`399258 (0A000): AI function COMPLETE is not available for trial accounts`). The CLI auto-detects this and skips the Q&A so the postcard flow still runs, but you lose the headline AI demo.
 
 ---
 
 ## Project Structure
 
 ```
-postcard-summit/
-├── init_db.sql        ← Run once in Snowflake to set up DB, table, views
-├── cli_app.py         ← CLI app for 6 booth laptops
-├── tv_map.py          ← Streamlit real-time map for the TV display
+snowflake-postcard/
+├── init_db.sql           ← Run once in Snowflake to set up DB, table, views, POSTCARD_USER
+├── cli_app.py            ← CLI app run on each booth laptop (this is the attendee experience)
+├── tv_map.py             ← Streamlit real-time map for the TV display
 ├── requirements.txt
-├── .env.example       ← Copy to .env and fill in credentials
+├── setup-laptop.sh       ← Per-laptop booth setup (one-time)
+├── start-postcard.sh     ← Per-attendee launcher (what the `postcard` alias runs)
+├── postcard_rsa.p8       ← Booth private key (committed; rotate after each event)
+├── postcard_rsa.pub      ← Booth public key (also embedded in init_db.sql)
+├── .env.example          ← Template; setup-laptop.sh creates .env for you
 └── README.md
 ```
 
 ---
 
-## Setup
+## Quick Start
 
-### 1. Credentials
+### 1. One-time per Snowflake account (facilitator, before the event)
+
+Install the ZIP-code Marketplace dataset and run the init script.
+
+**a) Install the ZIP-code dataset.** In Snowsight: **Data Products → Marketplace** → search **"U.S. ZIP Code Metadata with Geometry"** by SFR Analytics → **Get** → **override the database name to exactly `FREE_ZIPCODES_DB`**. Grant access to `SYSADMIN` and `POSTCARD_ROLE` (the role created in step b).
+
+**b) Run init_db.sql as ACCOUNTADMIN.** Creates the warehouse, database, table, views, the `POSTCARD_USER` booth user, and registers the booth's RSA public key on it.
 
 ```bash
-cp .env.example .env
-# Edit .env with your Snowflake account/user/password/role/warehouse
+snow sql -f init_db.sql
 ```
 
-Your role must have:
-- `USAGE` on `ZIP_CODES_DB.POSTALADMIN` (Marketplace dataset)
-- `ALL` on `SUMMIT_APP` (created by the SQL script)
-- `USAGE` on `POSTCARD_WH`
-
-### 2. Install dependencies
+### 2. Per workshop laptop (one-time per machine)
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+git clone https://github.com/MLH/snowflake-postcard && cd snowflake-postcard
+./setup-laptop.sh
 ```
 
-### 3. Initialize Snowflake
+`setup-laptop.sh` does five things:
+1. Adds a `postcard` connection to `~/.snowflake/config.toml` (keypair auth pointing at `POSTCARD_USER`)
+2. Creates `.env` with the absolute path to the booth private key
+3. Creates a Python venv and installs `requirements.txt`
+4. Adds a `postcard` shell alias to `~/.zshrc` and `~/.bashrc` so volunteers can just type `postcard`
+5. Smoke-tests the connection
 
-Run `init_db.sql` in a Snowflake worksheet (or via SnowSQL):
+Open a new terminal (so the alias loads) and you're done.
+
+### 3. Per attendee session
 
 ```bash
-snowsql -f init_db.sql
+postcard          # aliased to start-postcard.sh — activates venv + runs cli_app.py
 ```
 
----
+The attendee enters their destination zip, sees the journey distance, asks Cortex an AI question about the live data, and the next attendee picks up where they left off.
 
-## Running the Apps
-
-### Booth Laptops (6×) — CLI
+### Big-screen TV display (one per booth, not per laptop)
 
 ```bash
-python cli_app.py
-```
-
-Each attendee:
-1. Enters their destination zip code
-2. Sees distance calculated via Snowflake `ST_DISTANCE`
-3. Record inserted into `postcard_entries`
-4. Can ask Cortex AI a question about today's data
-5. Type `done` → next attendee
-
-### TV Display — Streamlit Map
-
-```bash
+source .venv/bin/activate
 streamlit run tv_map.py
 ```
 
-- Auto-refreshes every 4 seconds
-- Shows KPI metrics: total postcards, total miles, top state
-- Arc map from SF to all destinations
-- State leaderboard + recent entries sidebar
+Auto-refreshes every 4 seconds. Shows KPI metrics, a great-circle arc map from SF to all destinations, state leaderboard, and recent entries.
+
+---
+
+## Auth model
+
+Every booth laptop authenticates as the same `POSTCARD_USER` via the same RSA private key. No password (no rotation drift, no policy rejections), no browser flow (no per-attendee OAuth popups), no MFA prompts.
+
+## Rotating the booth keypair
+
+The private key is committed to the repo, so anyone with repo access (current or future) can use the booth credential. After each event, rotate:
+
+```bash
+# 1. Generate a fresh keypair
+openssl genrsa 2048 | openssl pkcs8 -topk8 -inform PEM -out postcard_rsa.p8 -nocrypt
+openssl rsa -in postcard_rsa.p8 -pubout -out postcard_rsa.pub
+
+# 2. Copy the new public key body (between BEGIN/END PUBLIC KEY, no newlines)
+#    into init_db.sql's ALTER USER ... SET RSA_PUBLIC_KEY = '...'
+
+# 3. Push the new key to Snowflake (zero-downtime — Snowflake supports two
+#    active public keys per user via RSA_PUBLIC_KEY + RSA_PUBLIC_KEY_2)
+snow sql -f init_db.sql
+
+# 4. Commit + push the updated postcard_rsa.p8 / postcard_rsa.pub / init_db.sql
+git add postcard_rsa.p8 postcard_rsa.pub init_db.sql && git commit -m "Rotate booth keypair"
+```
+
+Old git history still contains the old key — if you need to invalidate it fully, run `ALTER USER POSTCARD_USER UNSET RSA_PUBLIC_KEY` after laptops are off the old key.
 
 ---
 
@@ -87,20 +111,28 @@ streamlit run tv_map.py
 | `ST_MAKELINE` | Build LineString flight path |
 | `GEOGRAPHY` column type | Stores the arc path in `postcard_entries` |
 | `SNOWFLAKE.CORTEX.COMPLETE` | AI Q&A grounded in live data |
-| Marketplace data | `ZIP_CODES_DB.POSTALADMIN."zcr_usa_zip_centroids"` |
-| MVCC (no row-locks) | Safe concurrent INSERTs from 6 laptops |
-
----
+| Marketplace data | `FREE_ZIPCODES_DB.PUBLIC.ZIP_CODE_META_SHARE` (SFR Analytics) |
+| MVCC | Safe concurrent INSERTs from all booth laptops |
 
 ## Cortex Model
 
-The CLI uses **`mistral-large2`** by default (widely available across regions). 
-To change it, edit the model name in `cli_app.py → ask_cortex()`.
-
-Available alternatives: `snowflake-arctic`, `llama3-70b`, `gemma-7b`
+The CLI uses **`mistral-large2`** by default (widely available across regions). To change, edit `cli_app.py → ask_cortex()`.
 
 ---
 
-## Concurrency Note
+## Troubleshooting
 
-Snowflake uses **MVCC (Multi-Version Concurrency Control)** — INSERT statements never block each other. All 6 laptops can write simultaneously without any application-level locking needed.
+**`Database 'FREE_ZIPCODES_DB' does not exist or not authorized`**
+→ Either the Marketplace listing isn't installed yet (step 1a), or it was installed under a different database name. Re-install and **override the database name to exactly `FREE_ZIPCODES_DB`**, and grant access to `POSTCARD_ROLE`.
+
+**`JWT token is invalid` when `cli_app.py` connects**
+→ The booth public key isn't registered on `POSTCARD_USER`. Re-run `init_db.sql` as ACCOUNTADMIN; check `DESC USER POSTCARD_USER` and confirm `RSA_PUBLIC_KEY` is set.
+
+**`AI function COMPLETE is not available for trial accounts`**
+→ Expected on trial accounts. The CLI auto-detects this and skips the Q&A step. To use Cortex, upgrade the Snowflake account.
+
+**Setup script fails with `'snow' CLI not found`**
+→ Install with `brew install snowflake-cli` or `pipx install snowflake-cli`.
+
+**`postcard` command not found after running setup-laptop.sh**
+→ The alias was added to your rc file but the current shell didn't pick it up. Open a new terminal, or run `source ~/.zshrc`.

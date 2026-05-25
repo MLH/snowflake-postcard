@@ -1,10 +1,12 @@
 -- =============================================================================
---  Snowflake Summit 2025 — Postcard Activation
+--  Snowflake Summit 2026 — Postcard Activation
 --  Database Initialization Script
 --
---  Run this ONCE as a role with CREATE DATABASE privileges (e.g. SYSADMIN).
+--  Run this ONCE as ACCOUNTADMIN (creates user + role + grants).
 --  It is idempotent (IF NOT EXISTS everywhere).
 -- =============================================================================
+
+USE ROLE ACCOUNTADMIN;
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- 1. Database & Schema
@@ -82,6 +84,48 @@ FROM SUMMIT_APP.POSTCARDS.postcard_entries
 WHERE CAST(created_at AS DATE) = CURRENT_DATE()
 GROUP BY dest_state
 ORDER BY postcard_count DESC;
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- 7. BOOTH ROLE & USER — keypair auth, no password
+--
+--  The booth shares ONE Snowflake user across every laptop, authenticated
+--  with a shared RSA private key. The public key below is checked into the
+--  repo at postcard_rsa.pub; the matching private key (postcard_rsa.p8) is
+--  also in the repo (private repo, workshop-scoped credential). No password,
+--  no browser flow, no MFA.
+--
+--  To rotate after an event: regenerate the keypair, replace the public key
+--  body below, and re-run this script. Snowflake supports two active public
+--  keys per user (RSA_PUBLIC_KEY + RSA_PUBLIC_KEY_2) for zero-downtime cutover.
+-- ─────────────────────────────────────────────────────────────────────────────
+CREATE ROLE IF NOT EXISTS POSTCARD_ROLE
+    COMMENT = 'Role for the booth postcard activation app';
+
+GRANT USAGE   ON WAREHOUSE POSTCARD_WH                       TO ROLE POSTCARD_ROLE;
+GRANT USAGE   ON DATABASE  SUMMIT_APP                         TO ROLE POSTCARD_ROLE;
+GRANT USAGE   ON SCHEMA    SUMMIT_APP.POSTCARDS               TO ROLE POSTCARD_ROLE;
+GRANT SELECT, INSERT       ON TABLE SUMMIT_APP.POSTCARDS.POSTCARD_ENTRIES TO ROLE POSTCARD_ROLE;
+GRANT SELECT               ON VIEW  SUMMIT_APP.POSTCARDS.POSTCARD_STATS    TO ROLE POSTCARD_ROLE;
+GRANT SELECT               ON VIEW  SUMMIT_APP.POSTCARDS.STATE_LEADERBOARD TO ROLE POSTCARD_ROLE;
+
+-- Marketplace dataset (must already be installed as FREE_ZIPCODES_DB; see README step 4)
+GRANT IMPORTED PRIVILEGES ON DATABASE FREE_ZIPCODES_DB TO ROLE POSTCARD_ROLE;
+
+-- Cortex AI access (for the Q&A step)
+GRANT DATABASE ROLE SNOWFLAKE.CORTEX_USER TO ROLE POSTCARD_ROLE;
+
+GRANT ROLE POSTCARD_ROLE TO ROLE SYSADMIN;
+
+CREATE USER IF NOT EXISTS POSTCARD_USER
+    DEFAULT_ROLE       = POSTCARD_ROLE
+    DEFAULT_WAREHOUSE  = POSTCARD_WH
+    DEFAULT_NAMESPACE  = SUMMIT_APP.POSTCARDS
+    COMMENT            = 'Booth user for postcard activation — keypair auth only';
+
+-- Rotate this public key by re-running with a freshly-generated postcard_rsa.pub.
+ALTER USER POSTCARD_USER SET RSA_PUBLIC_KEY = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqDqLnhnoYJDd/SYg8fXJgipVSyqluDvmj9LLhqs+EUTooDoAWC+VVGnez5mr5eKdUuOq0FY6iL0DLeTy4Ts1nnDi9VpYXoa59U+PKh/fhnBA7dePsP21zOeFBnlZWuwNPPS14XuKSGR2LkphThk5VQ/xthQrISeA2sDrJfNHUIWQKlT2AI1srSqN8ZkBzyXCAywtCG848+nCqBgGOWzEbvSleIhgdlQOo3iiAzQi9b361L1fIGGRCyY4Ywc4SHfDOrsHuTgnSoEDqvD4TQ6Nn1QdiCFGqMk40f/nmRvxinSI+rbaoKKGimhLjHUj3vE4vhvFMiVe8deLxSaXK0VeqQIDAQAB';
+
+GRANT ROLE POSTCARD_ROLE TO USER POSTCARD_USER;
 
 -- Done!
 SELECT 'Database initialization complete ✓' AS status;

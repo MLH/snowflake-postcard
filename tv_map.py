@@ -1,6 +1,6 @@
 """
 ╔══════════════════════════════════════════════════════════════════════════════╗
-║    Snowflake Summit 2025 — Postcard Activation — TV Display Map             ║
+║    Snowflake Summit 2026 — Postcard Activation — TV Display Map             ║
 ║    tv_map.py                                                                ║
 ║                                                                             ║
 ║    Run:  streamlit run tv_map.py                                            ║
@@ -178,11 +178,16 @@ def get_connection():
     load_dotenv()
 
     def _get(key: str) -> str:
-        return (
-            st.secrets.get(key)
-            or os.getenv(key)
-            or ""
-        )
+        # Try Streamlit secrets first, then fall back to env vars from .env.
+        # st.secrets access raises when no secrets.toml exists at all, so we
+        # have to guard the whole thing — not just the .get() call.
+        try:
+            val = st.secrets.get(key)
+            if val:
+                return val
+        except Exception:
+            pass
+        return os.getenv(key) or ""
 
     key_path = _get("SF_PRIVATE_KEY_PATH")
     with open(key_path, "rb") as f:
@@ -231,7 +236,9 @@ def fetch_entries() -> pd.DataFrame:
         WHERE CAST(created_at AS DATE) = CURRENT_DATE()
         ORDER BY created_at DESC
     """
-    return pd.read_sql(sql, conn)
+    df = pd.read_sql(sql, conn)
+    df.columns = df.columns.str.lower()
+    return df
 
 
 @st.cache_data(ttl=REFRESH_SECONDS, show_spinner=False)
@@ -255,7 +262,9 @@ def fetch_leaderboard() -> pd.DataFrame:
         FROM SUMMIT_APP.POSTCARDS.state_leaderboard
         LIMIT 10
     """
-    return pd.read_sql(sql, conn)
+    df = pd.read_sql(sql, conn)
+    df.columns = df.columns.str.lower()
+    return df
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -357,7 +366,7 @@ def build_map(df: pd.DataFrame) -> pdk.Deck:
 def main():
     # ── Title Banner ─────────────────────────────────────────────────────────
     st.markdown(
-        '<div class="summit-title">✉  Snowflake Summit 2025  ✉</div>',
+        '<div class="summit-title">✉  Snowflake Summit 2026  ✉</div>',
         unsafe_allow_html=True,
     )
     st.markdown(

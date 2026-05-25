@@ -1,9 +1,12 @@
 # Credentials & secrets — NEVER commit these
 .env
 rsa_key.pem
-rsa_key.pub
 *.pem
 *.key
+
+# Note: postcard_rsa.p8 / postcard_rsa.pub ARE committed.
+# Private repo, workshop-scoped credential. Rotate after every event —
+# see README "Rotating the booth keypair".
 
 # Python
 .venv/
