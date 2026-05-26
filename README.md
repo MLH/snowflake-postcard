@@ -17,8 +17,8 @@ snowflake-postcard/
 ├── requirements.txt
 ├── setup-laptop.sh       ← Per-laptop booth setup (one-time)
 ├── start-postcard.sh     ← Per-attendee launcher (what the `postcard` alias runs)
-├── postcard_rsa.p8       ← Booth private key (committed; rotate after each event)
-├── postcard_rsa.pub      ← Booth public key (also embedded in init_db.sql)
+├── postcard_rsa.p8       ← Booth private key (NOT in repo — copy from 1Password before setup)
+├── postcard_rsa.pub      ← Booth public key (also NOT in repo — body lives in init_db.sql)
 ├── .env.example          ← Template; setup-laptop.sh creates .env for you
 └── README.md
 ```
@@ -43,6 +43,10 @@ snow sql -f init_db.sql
 
 ```bash
 git clone https://github.com/MLH/snowflake-postcard && cd snowflake-postcard
+
+# Copy the booth private key into the repo root. It is NOT committed —
+# pull it from the "Snowflake Postcard Booth Key" item in 1Password and
+# save it as ./postcard_rsa.p8 before running the setup script.
 ./setup-laptop.sh
 ```
 
@@ -80,10 +84,10 @@ Every booth laptop authenticates as the same `POSTCARD_USER` via the same RSA pr
 
 ## Rotating the booth keypair
 
-The private key is committed to the repo, so anyone with repo access (current or future) can use the booth credential. After each event, rotate:
+The private key is **never committed**. It is stored in 1Password (item: "Snowflake Postcard Booth Key") and copied into each laptop's checkout out-of-band. Only the **public** key body lives in the repo, embedded in `init_db.sql`. After each event, rotate:
 
 ```bash
-# 1. Generate a fresh keypair
+# 1. Generate a fresh keypair (these files are git-ignored)
 openssl genrsa 2048 | openssl pkcs8 -topk8 -inform PEM -out postcard_rsa.p8 -nocrypt
 openssl rsa -in postcard_rsa.p8 -pubout -out postcard_rsa.pub
 
@@ -94,11 +98,21 @@ openssl rsa -in postcard_rsa.p8 -pubout -out postcard_rsa.pub
 #    active public keys per user via RSA_PUBLIC_KEY + RSA_PUBLIC_KEY_2)
 snow sql -f init_db.sql
 
-# 4. Commit + push the updated postcard_rsa.p8 / postcard_rsa.pub / init_db.sql
-git add postcard_rsa.p8 postcard_rsa.pub init_db.sql && git commit -m "Rotate booth keypair"
+# 4. Replace the postcard_rsa.p8 attachment in the "Snowflake Postcard Booth Key"
+#    1Password item with the new file. Booth laptops re-pull from there.
+
+# 5. Commit + push ONLY init_db.sql. The .p8 / .pub files are git-ignored.
+git add init_db.sql && git commit -m "Rotate booth keypair"
 ```
 
-Old git history still contains the old key — if you need to invalidate it fully, run `ALTER USER POSTCARD_USER UNSET RSA_PUBLIC_KEY` after laptops are off the old key.
+If the old private key has been exposed (committed, screenshared, leaked), revoke it on Snowflake **before** laptops are migrated:
+
+```sql
+ALTER USER POSTCARD_USER UNSET RSA_PUBLIC_KEY;
+ALTER USER POSTCARD_USER UNSET RSA_PUBLIC_KEY_2;
+```
+
+Then re-run `init_db.sql` to install the new key.
 
 ---
 

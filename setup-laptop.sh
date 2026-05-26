@@ -5,8 +5,9 @@
 #   2. Python 3.10+ is installed
 #   3. init_db.sql has already been run against the Snowflake account by an admin
 #
-# postcard_rsa.p8 (the shared booth private key) ships in the repo — git
-# clone is enough, no out-of-band copy needed.
+# postcard_rsa.p8 (the shared booth private key) is NOT in the repo. Before
+# running this script, copy the current postcard_rsa.p8 from the "Snowflake
+# Postcard Booth Key" item in 1Password into the repo root.
 #
 # What it does:
 #   - Writes a `postcard` connection entry to ~/.snowflake/config.toml
@@ -36,8 +37,8 @@ command -v python3 >/dev/null 2>&1 || {
 }
 [ -f "$PRIVATE_KEY" ] || {
   echo "error: private key not found at $PRIVATE_KEY" >&2
-  echo "       It should ship with the repo. Re-clone, or regenerate with:" >&2
-  echo "         openssl genrsa 2048 | openssl pkcs8 -topk8 -inform PEM -out postcard_rsa.p8 -nocrypt" >&2
+  echo "       Copy postcard_rsa.p8 from the 'Snowflake Postcard Booth Key'" >&2
+  echo "       item in 1Password into the repo root, then re-run this script." >&2
   exit 1
 }
 

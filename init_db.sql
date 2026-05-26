@@ -89,14 +89,15 @@ ORDER BY postcard_count DESC;
 -- 7. BOOTH ROLE & USER — keypair auth, no password
 --
 --  The booth shares ONE Snowflake user across every laptop, authenticated
---  with a shared RSA private key. The public key below is checked into the
---  repo at postcard_rsa.pub; the matching private key (postcard_rsa.p8) is
---  also in the repo (private repo, workshop-scoped credential). No password,
---  no browser flow, no MFA.
+--  with a shared RSA private key. The public key below is the booth's
+--  current key; the matching private key (postcard_rsa.p8) is distributed
+--  to booth laptops out-of-band via 1Password — it is NOT committed to the
+--  repo (.gitignore enforces this). No password, no browser flow, no MFA.
 --
 --  To rotate after an event: regenerate the keypair, replace the public key
---  body below, and re-run this script. Snowflake supports two active public
---  keys per user (RSA_PUBLIC_KEY + RSA_PUBLIC_KEY_2) for zero-downtime cutover.
+--  body below, re-run this script, then update the .p8 stored in 1Password.
+--  Snowflake supports two active public keys per user (RSA_PUBLIC_KEY +
+--  RSA_PUBLIC_KEY_2) for zero-downtime cutover.
 -- ─────────────────────────────────────────────────────────────────────────────
 CREATE ROLE IF NOT EXISTS POSTCARD_ROLE
     COMMENT = 'Role for the booth postcard activation app';
@@ -123,7 +124,7 @@ CREATE USER IF NOT EXISTS POSTCARD_USER
     COMMENT            = 'Booth user for postcard activation — keypair auth only';
 
 -- Rotate this public key by re-running with a freshly-generated postcard_rsa.pub.
-ALTER USER POSTCARD_USER SET RSA_PUBLIC_KEY = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqDqLnhnoYJDd/SYg8fXJgipVSyqluDvmj9LLhqs+EUTooDoAWC+VVGnez5mr5eKdUuOq0FY6iL0DLeTy4Ts1nnDi9VpYXoa59U+PKh/fhnBA7dePsP21zOeFBnlZWuwNPPS14XuKSGR2LkphThk5VQ/xthQrISeA2sDrJfNHUIWQKlT2AI1srSqN8ZkBzyXCAywtCG848+nCqBgGOWzEbvSleIhgdlQOo3iiAzQi9b361L1fIGGRCyY4Ywc4SHfDOrsHuTgnSoEDqvD4TQ6Nn1QdiCFGqMk40f/nmRvxinSI+rbaoKKGimhLjHUj3vE4vhvFMiVe8deLxSaXK0VeqQIDAQAB';
+ALTER USER POSTCARD_USER SET RSA_PUBLIC_KEY = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApR6rhOKX1OqKlrW8i8OQAditkjBVeKM7hIdqE+7bXIHTVyOG9oY3gwtcT6p2CmrTU394GlYAFPNZ6/QTTNqUdldR4+rBv5LHmWqH5Obkt7m0AFbYxggQG1fUqTxmLJ+dqQRqUMn1OSuisVQNKyQUgximyEHvhSMBLfJ52/LR/re57UOjwtEWVIijer5LKKVy2QtXcuEvCyzrS2onzSVLhSI4xeGkvrCIld/LO/LnPIV4ftOFw0jZN5bEyVN4AJauVxhK0hh/VDWIXvtfz6KP9nlEtE5g/zKbzjuKPiflkUrpJugGFBz/zckrW/HSb+MY3NVgvBl4/mM0tjlkYVoeJwIDAQAB';
 
 GRANT ROLE POSTCARD_ROLE TO USER POSTCARD_USER;
 
