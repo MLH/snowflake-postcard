@@ -10,7 +10,7 @@
 # Postcard Booth Key" item in 1Password into the repo root.
 #
 # What it does:
-#   - Writes a `postcard` connection entry to ~/.snowflake/config.toml
+#   - Writes a `postcard` connection entry to ~/.snowflake/connections.toml
 #     (keypair auth pointing at POSTCARD_USER — no password, no browser)
 #   - Creates .env from .env.example with the absolute path to the key
 #   - Creates a Python venv and installs requirements.txt
@@ -21,7 +21,7 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SNOW_CONFIG_DIR="${HOME}/.snowflake"
-SNOW_CONFIG="${SNOW_CONFIG_DIR}/config.toml"
+SNOW_CONNECTIONS="${SNOW_CONFIG_DIR}/connections.toml"
 PRIVATE_KEY="${REPO_DIR}/postcard_rsa.p8"
 CONNECTION_NAME="postcard"
 SNOWFLAKE_ACCOUNT="${SNOWFLAKE_ACCOUNT:-ohkigjz-xlc09238}"
@@ -47,21 +47,21 @@ chmod 600 "$PRIVATE_KEY"
 # ── Write the postcard snow connection entry ─────────────────
 mkdir -p "$SNOW_CONFIG_DIR"
 chmod 700 "$SNOW_CONFIG_DIR"
-touch "$SNOW_CONFIG"
-chmod 600 "$SNOW_CONFIG"
+touch "$SNOW_CONNECTIONS"
+chmod 600 "$SNOW_CONNECTIONS"
 
-python3 - "$SNOW_CONFIG" "$CONNECTION_NAME" <<'PY'
+python3 - "$SNOW_CONNECTIONS" "$CONNECTION_NAME" <<'PY'
 import re, sys, pathlib
 path, name = sys.argv[1], sys.argv[2]
 text = pathlib.Path(path).read_text() if pathlib.Path(path).exists() else ""
-pattern = re.compile(rf"(?ms)^\[connections\.{re.escape(name)}\].*?(?=^\[|\Z)")
+pattern = re.compile(rf"(?ms)^\[{re.escape(name)}\].*?(?=^\[|\Z)")
 new = pattern.sub("", text).rstrip() + "\n"
 pathlib.Path(path).write_text(new if new.strip() else "")
 PY
 
-cat >> "$SNOW_CONFIG" <<EOF
+cat >> "$SNOW_CONNECTIONS" <<EOF
 
-[connections.${CONNECTION_NAME}]
+[${CONNECTION_NAME}]
 account = "${SNOWFLAKE_ACCOUNT}"
 user = "POSTCARD_USER"
 role = "POSTCARD_ROLE"
@@ -72,7 +72,7 @@ authenticator = "SNOWFLAKE_JWT"
 private_key_file = "${PRIVATE_KEY}"
 EOF
 
-echo "✓ Added '${CONNECTION_NAME}' connection to ${SNOW_CONFIG}"
+echo "✓ Added '${CONNECTION_NAME}' connection to ${SNOW_CONNECTIONS}"
 
 # ── .env ──────────────────────────────────────────────────────
 if [ -f "$REPO_DIR/.env.example" ]; then
