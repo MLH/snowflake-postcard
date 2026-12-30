@@ -2,7 +2,7 @@
 # Booth laptop setup for the Postcard activation.
 # Run this ONCE per laptop. Assumes:
 #   1. `snow` CLI is installed (brew install snowflake-cli, or pipx install snowflake-cli)
-#   2. Python 3.10+ is installed
+#   2. Python 3.11+ is installed
 #   3. init_db.sql has already been run against the Snowflake account by an admin
 #
 # postcard_rsa.p8 (the shared booth private key) is NOT in the repo. Before

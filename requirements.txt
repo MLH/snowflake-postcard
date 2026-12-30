@@ -18,4 +18,4 @@ pydeck>=0.9.0
 pandas>=2.0.0
 
 # Optional but recommended: faster Snowflake queries via Arrow
-pyarrow>=14.0.0
+pyarrow>=26.0.1
